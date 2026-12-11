@@ -1,4 +1,4 @@
-name: jusnity-lab-d64-main
+name: jusnity-lab-d64-solution
 
 services:
   db:
@@ -14,6 +14,8 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+    networks:
+      - backend
 
   app:
     build: ./app
@@ -22,6 +24,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    expose:
+      - "8000"
+    networks:
+      - frontend
+      - backend
 
   gateway:
     image: nginx:1.27-alpine
@@ -31,3 +38,10 @@ services:
       - app
     ports:
       - "127.0.0.1:${LAB_PORT:-21620}:8080"
+    networks:
+      - frontend
+
+networks:
+  frontend:
+  backend:
+    internal: true

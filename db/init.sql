@@ -40,7 +40,7 @@ CREATE TABLE lab_settings (
     setting_value text NOT NULL
 );
 
--- セキュリティイベントの記録先（main ではアプリが何も書き込まない）
+-- セキュリティイベントの記録先（solution ではアプリが追記する）
 CREATE TABLE lab_security_events (
     event_id    bigserial PRIMARY KEY,
     occurred_at timestamptz NOT NULL DEFAULT now(),
@@ -81,7 +81,27 @@ INSERT INTO lab_orders (order_code, customer_name, ship_pref, phone, item_name, 
 
 INSERT INTO lab_settings (setting_key, setting_value) VALUES ('plugin.demo_pay.enabled', 'true');
 
--- アプリの接続ロール（main：全表に全権限。セキュリティイベントも消せる）
+-- 事故対応（教材）：侵入で作られた管理者を無効化し、そのセッションを失効させる。
+-- 調査のため行は消さずに残す（作成元 created_via と作成日時が手がかりになる）。
+UPDATE lab_accounts SET status = 'disabled'
+WHERE role = 'admin' AND created_via <> 'console';
+UPDATE lab_admin_sessions SET revoked_at = now()
+WHERE revoked_at IS NULL
+  AND account_id IN (SELECT account_id FROM lab_accounts WHERE status <> 'active');
+
+-- アプリの接続ロール（solution：必要な表と操作だけ）
+--   ・lab_security_events は追記だけ（読み取り・更新・削除はできない）
+--   ・どの表も DELETE はできない。lab_accounts / lab_admin_sessions も UPDATE はできない
+--   ・残る権限：lab_accounts と lab_admin_sessions の全列の SELECT（ログインの照合に使う）、lab_orders の SELECT、
+--     lab_settings の SELECT・UPDATE（プラグインの有効・無効）、pg_catalog など既定で PUBLIC に許された参照
 CREATE ROLE lab_app LOGIN PASSWORD 'lab_app_demo_pass';
-GRANT ALL ON ALL TABLES IN SCHEMA public TO lab_app;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO lab_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+GRANT SELECT, INSERT ON lab_accounts TO lab_app;
+GRANT USAGE ON SEQUENCE lab_accounts_account_id_seq TO lab_app;
+GRANT SELECT, INSERT ON lab_admin_sessions TO lab_app;
+GRANT USAGE ON SEQUENCE lab_admin_sessions_session_id_seq TO lab_app;
+GRANT SELECT ON lab_orders TO lab_app;
+GRANT SELECT, UPDATE ON lab_settings TO lab_app;
+GRANT INSERT ON lab_security_events TO lab_app;
+GRANT USAGE ON SEQUENCE lab_security_events_event_id_seq TO lab_app;
