@@ -332,10 +332,14 @@ compose("app", "sh", "-c",
         "cp /app/templates/checkout.html /tmp/checkout.bak && "
         f"printf '%s\\n' '<script src=\"https://collector.example.invalid/{marker}.js\"></script>' >> /app/templates/checkout.html",
         user="root")
-s, _, b = req("GET", "/checkout")
-expect_json(s, b, 503, "tampered checkout must not be served", {"detail": "integrity_check_failed"})
-ev("checkout_integrity", "system", "templates/checkout.html", "failed")
-compose("app", "cp", "/tmp/checkout.bak", "/app/templates/checkout.html", user="root")
+try:
+    s, _, b = req("GET", "/checkout")
+    expect_json(s, b, 503, "tampered checkout must not be served", {"detail": "integrity_check_failed"})
+    ev("checkout_integrity", "system", "templates/checkout.html", "failed")
+finally:
+    compose("app", "sh", "-c",
+            "if [ -f /tmp/checkout.bak ]; then cp /tmp/checkout.bak /app/templates/checkout.html && rm -f /tmp/checkout.bak; fi",
+            user="root", check=False)
 s, _, b = req("GET", "/checkout")
 if s != 200 or b != original:
     fail("checkout not served again after restoring the baseline file")

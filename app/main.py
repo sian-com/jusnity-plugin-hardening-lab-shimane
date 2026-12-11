@@ -150,7 +150,10 @@ async def account_login(request: Request):
 async def admin_login(request: Request):
     data = await read_payload(request)
     if not data or not isinstance(data.get("login_id"), str) or not isinstance(data.get("password"), str):
-        return error(400, "invalid_input")
+        actor = safe_actor(data.get("login_id")) if isinstance(data, dict) else "anonymous"
+        with get_conn() as conn:
+            record_event(conn, "admin_login", actor, "admin_console", "failure")
+        return error(400, "invalid_input", headers=NO_STORE)
     actor = safe_actor(data["login_id"])
     with get_conn() as conn:
         row = conn.execute(

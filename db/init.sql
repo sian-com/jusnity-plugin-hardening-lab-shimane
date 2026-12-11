@@ -92,8 +92,8 @@ WHERE revoked_at IS NULL
 -- アプリの接続ロール（solution：必要な表と操作だけ）
 --   ・lab_security_events は追記だけ（読み取り・更新・削除はできない）
 --   ・どの表も DELETE はできない。lab_accounts / lab_admin_sessions も UPDATE はできない
---   ・残る権限：lab_accounts と lab_admin_sessions の全列の SELECT（ログインの照合に使う）、lab_orders の SELECT、
---     lab_settings の SELECT・UPDATE（プラグインの有効・無効）、pg_catalog など既定で PUBLIC に許された参照
+--   ・残る権限：lab_accounts の SELECT・INSERT（ログイン照合・会員連携）、lab_admin_sessions の SELECT・INSERT（セッション照合・発行）、
+--     lab_orders の SELECT、lab_settings の SELECT・UPDATE（プラグインの有効・無効）、pg_catalog など既定で PUBLIC に許された参照
 CREATE ROLE lab_app LOGIN PASSWORD 'lab_app_demo_pass';
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;

@@ -22,21 +22,32 @@ def error(status: int, detail: str, headers: Optional[dict] = None) -> JSONRespo
     return JSONResponse(status_code=status, content={"detail": detail}, headers=headers)
 
 
+def _has_nul(obj) -> bool:
+    if isinstance(obj, str):
+        return "\x00" in obj
+    if isinstance(obj, dict):
+        return any(_has_nul(k) or _has_nul(v) for k, v in obj.items())
+    if isinstance(obj, list):
+        return any(_has_nul(v) for v in obj)
+    return False
+
+
 async def read_payload(request: Request) -> Optional[dict]:
     """JSON とフォーム（application/x-www-form-urlencoded）の両方を辞書で返す。読めなければ None。"""
     ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
     raw = await request.body()
-    if len(raw) > 16_384:
+    if len(raw) > 16_384 or b"\x00" in raw:
         return None
     if ctype == "application/json":
         try:
             data = json.loads(raw or b"{}")
         except ValueError:
             return None
-        return data if isinstance(data, dict) else None
+        return data if isinstance(data, dict) and not _has_nul(data) else None
     if ctype == "application/x-www-form-urlencoded":
         parsed = parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True)
-        return {k: v[-1] for k, v in parsed.items()}
+        data = {k: v[-1] for k, v in parsed.items()}
+        return data if not _has_nul(data) else None
     return None
 
 
