@@ -9,7 +9,7 @@ BASE_URL="http://127.0.0.1:${PORT}"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 RUN_ID="$(python3 -c 'import secrets; print(secrets.token_hex(4))')"
-export BASE_URL TMP_DIR RUN_ID
+export BASE_URL TMP_DIR RUN_ID PORT
 
 cat > "$TMP_DIR/labhttp.py" <<'PY'
 import json, os, sys, urllib.error, urllib.parse, urllib.request
@@ -48,14 +48,29 @@ echo "=== [0] Waiting for service readiness (${BASE_URL}/ready) ==="
 ready_ok=0
 for _ in $(seq 1 40); do
   resp="$(curl -fsS -m 2 "${BASE_URL}/ready" 2>/dev/null || true)"
-  if echo "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get("service")=="jusnity-ec-plugin-lab" and d.get("orders_seeded")==3 else 1)' 2>/dev/null; then
+  rc=0
+  echo "$resp" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+if d.get("service") != "jusnity-ec-plugin-lab":
+    sys.exit(1)
+if d.get("variant") != "vulnerable-main":
+    v = d.get("variant")
+    print(f"ERROR: expected variant vulnerable-main, got {v!r}", file=sys.stderr)
+    sys.exit(2)
+sys.exit(0 if d.get("orders_seeded") == 3 else 1)
+' 2>"$TMP_DIR/ready.err" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
     ready_ok=1
     break
+  elif [[ "$rc" -eq 2 ]]; then
+    cat "$TMP_DIR/ready.err" >&2
+    exit 1
   fi
   sleep 1
 done
 if [[ "$ready_ok" -ne 1 ]]; then
-  echo "ERROR: jusnity-ec-plugin-lab did not become ready on ${BASE_URL} (another service on the port, or startup failed)" >&2
+  echo "ERROR: jusnity-ec-plugin-lab (vulnerable-main) did not become ready on ${BASE_URL} (another service on the port, or startup failed)" >&2
   exit 1
 fi
 for svc in db app gateway; do
@@ -64,6 +79,16 @@ for svc in db app gateway; do
     exit 1
   fi
 done
+python3 - <<'PY'
+import json, os, subprocess, sys
+cid = subprocess.run(["docker", "compose", "ps", "-q", "gateway"], capture_output=True, text=True, check=True).stdout.strip()
+out = subprocess.run(["docker", "inspect", "-f", "{{json .NetworkSettings.Ports}}", cid], capture_output=True, text=True, check=True).stdout
+gw = json.loads(out) or {}
+bind = gw.get("8080/tcp") or []
+if len(bind) != 1 or bind[0].get("HostIp") != "127.0.0.1" or bind[0].get("HostPort") != os.environ["PORT"]:
+    print(f"ERROR: this project's gateway is not bound to 127.0.0.1:{os.environ['PORT']} (got {gw})", file=sys.stderr)
+    sys.exit(1)
+PY
 
 pre_events="$(docker compose exec -T db psql -U postgres -d lab_shop -t -A -c 'SELECT count(*) FROM lab_security_events;')"
 if ! [[ "$pre_events" =~ ^[0-9]+$ ]]; then
@@ -151,13 +176,17 @@ if 'data-lab-tamper="checkout-skimmer-sim"' not in b:
     fail("tampered line unexpectedly gone after plugin disable")
 
 marker = f"lab-reproduce-mark-{rid}"
+orig_checkout = b
 s, _, b = req("PUT", "/admin/api/templates/checkout", token=token,
-              json_body={"content": b + f"\n<!-- {marker} -->\n"})
+              json_body={"content": orig_checkout + f"\n<!-- {marker} -->\n"})
 expect(s, b, 200, "PUT checkout template")
 s, _, b = req("GET", "/checkout")
 expect(s, b, 200, "GET /checkout after PUT")
 if marker not in b:
     fail("template rewrite via admin API was not served")
+s, _, b = req("PUT", "/admin/api/templates/checkout", token=token,
+              json_body={"content": orig_checkout})
+expect(s, b, 200, "restore checkout template")
 s, _, b = req("POST", "/admin/api/plugins/demo_pay/enable", token=token)
 expect(s, b, 200, "re-enable plugin")
 print("REPRODUCED [3]: plugin disabled but tampered checkout line still served; admin API rewrote the served checkout file.")
@@ -199,5 +228,6 @@ s, _, b = req("POST", "/admin/login", json_body={"login_id": "lab_owner", "passw
 expect(s, b, 401, "lab_owner login with original password")
 print("REPRODUCED [5]: member-sync replaced the legitimate admin's password (original password now rejected).")
 PY
+docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -U postgres -d lab_shop -c "UPDATE lab_accounts SET password_hash = crypt('owner-demo-pass', gen_salt('bf', 8)), display_name = '店舗管理者（デモ）', email = 'owner@example.invalid' WHERE login_id = 'lab_owner';"
 
 echo "ALL VULNERABILITY REPRODUCTION CHECKS PASSED"
